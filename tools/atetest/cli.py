@@ -162,6 +162,8 @@ def build_client(args: argparse.Namespace) -> "ate.AteClient":
 
 def load_session(client: "ate.AteClient", args: argparse.Namespace) -> "ate.SessionState":
     """从断点恢复会话（每个子命令都是独立进程，状态必须落盘）。"""
+    if client.state and client.state.passthrough:
+        return client.state
     if client.state and client.state.session_id:
         return client.state
     path = ate.state_path_for(resolve_state_path(args), getattr(args, "sn", ""))
@@ -181,6 +183,20 @@ def load_local_state(args: argparse.Namespace) -> Optional["ate.SessionState"]:
         return None
     state = ate.SessionState.load(path)
     return state if (state and state.session_id) else None
+
+
+def _passthrough_guard(client: "ate.AteClient", command: str) -> bool:
+    """直通模式下拒绝有会话语义的命令：明确报错，绝不返回假成功/假 ACK。"""
+    if not (client.state and client.state.passthrough):
+        return False
+    emit({
+        "ok": False,
+        "code": "passthrough_mode",
+        "message": (f"{command} 不适用直通模式：用例由宿主自备，服务端不提供会话与盖章；"
+                    "请按 check-in 响应 passthrough=true 的分支执行"),
+        "exit": EXIT_BLOCKED,
+    })
+    return True
 
 
 def cmd_resolve(args: argparse.Namespace) -> int:
@@ -244,6 +260,8 @@ def cmd_heartbeat(args: argparse.Namespace) -> int:
     """单次保活（常驻模式下 check-in 已自动起后台心跳，这里用于宿主要求即时续期）。"""
     client = build_client(args)
     load_session(client, args)
+    if _passthrough_guard(client, "heartbeat"):
+        return EXIT_BLOCKED
     data = client.heartbeat()
     emit({"ok": True, "command": "heartbeat", "data": data})
     return EXIT_OK
@@ -252,6 +270,8 @@ def cmd_heartbeat(args: argparse.Namespace) -> int:
 def cmd_checkpoint(args: argparse.Namespace) -> int:
     client = build_client(args)
     load_session(client, args)
+    if _passthrough_guard(client, "checkpoint"):
+        return EXIT_BLOCKED
     batch = _items_from_json(getattr(args, "items", None))
     case_id = _as_cases(args.case)
     if case_id:
@@ -282,6 +302,8 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
 def cmd_artifact(args: argparse.Namespace) -> int:
     client = build_client(args)
     load_session(client, args)
+    if _passthrough_guard(client, "artifact"):
+        return EXIT_BLOCKED
     path = Path(args.file).expanduser()
     if not path.is_file():
         return _fail("artifact_missing", f"文件不存在：{path}", EXIT_USAGE)
@@ -293,6 +315,8 @@ def cmd_artifact(args: argparse.Namespace) -> int:
 def cmd_check_out(args: argparse.Namespace) -> int:
     client = build_client(args)
     load_session(client, args)
+    if _passthrough_guard(client, "check-out"):
+        return EXIT_BLOCKED
     items = _items_from_json(getattr(args, "items", None))
     data = client.check_out(items, duration_ms=getattr(args, "duration", None) or 0,
                             reason=getattr(args, "reason", None) or "")
@@ -312,6 +336,8 @@ def cmd_check_out(args: argparse.Namespace) -> int:
 
 def cmd_ack(args: argparse.Namespace) -> int:
     client = build_client(args)
+    if _passthrough_guard(client, "ack"):
+        return EXIT_BLOCKED
     state = load_local_state(args)
     if state is not None:
         client.state = state
@@ -372,6 +398,8 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_release(args: argparse.Namespace) -> int:
     client = build_client(args)
     load_session(client, args)
+    if _passthrough_guard(client, "release"):
+        return EXIT_BLOCKED
     data = client.release(reason=args.reason or "")
     emit({"ok": True, "command": "release", "data": data})
     return EXIT_OK
