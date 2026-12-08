@@ -665,20 +665,6 @@ GET /api/v1/client/ack?sn=C020001&checkout_id=<幂等键>
 | 409 | `case_set_already_exists` | 10 | 管理端 case-sets | 同一工位已有该字段码的用例集合（`set_id` 工位内唯一） |
 | 404 | `case_set_not_found` | 10 | 管理端 case-sets 删除 | 要删除的集合不存在 |
 | 409 | `running_session_block` | 10 | 管理端 case-sets 删除 / items 导入 / baseline lock / repairs | 该 SN/工位有 RUNNING 会话：新增必测、删除集合、锁定基线或维修处置会破坏在跑会话（处置后重新进站会被误当续测并合并旧断点），需先中止会话或释放工位锁（`data.running_sessions`） |
-
-**工位基线锁定的来源（`source`，管理端 `POST /routing/baseline/lock`）**
-
-锁定 = 冻结该工位**全部用例集合**：进站上报序列必须与任意一套集合全列表一致（含顺序）。
-
-| 值 | 含义 | 前置要求 |
-|---|---|---|
-| `items`（默认） | 以现有启用中的各套集合为基线（顺序 = 各集合 `sort_order`），不物化、不改清单 | 该工位至少有一套启用中的集合 |
-| `draft` | 把机台**录制草稿**物化为 `set_id` 指定的集合：该集合内草稿外的用例**物理删除**（锁定即覆盖，不可恢复）、草稿内全部必测并按步长 10 编号，其他集合不动 | 该工位有进站捕获记录且指定 `set_id` |
-
-`source=items` 用于「规格书/Excel 导入后直接锁定」，省掉"先让机台完整跑一遍"的环节；
-停用项（`is_active=false`）不进基线。响应携带 `source`、`set_count`、`items_count`，
-并在 `warnings` 中提示"未经机台录制实证"。
-
 | 403 | `client_not_bound` | 10 | 全部 | 机台未绑定工位 |
 | 403 | `model_not_registered` | 10 | check-in | 机型未注册 |
 | 403 | `sn_is_test_device` | 10 | check-in | 生产服黑名单：登记的试验设备禁止进生产流程（建档前拦截，零痕迹） |
@@ -713,6 +699,19 @@ GET /api/v1/client/ack?sn=C020001&checkout_id=<幂等键>
 | 409 | `action_not_undoable` | 10 | 管理端撤销处置 | SCRAP 不可撤销（永久拦截语义） |
 | 409 | `not_latest_disposition` | 10 | 管理端撤销处置 | 仅允许撤销该 SN 最新一条处置 |
 | 409 | `repair_state_changed` | 10 | 管理端撤销处置 | 处置后产线已有动作（新会话/印章变化），只能走物理重测 |
+
+**工位基线锁定的来源（`source`，管理端 `POST /routing/baseline/lock`）**
+
+锁定 = 冻结该工位**全部用例集合**：进站上报序列必须与任意一套集合全列表一致（含顺序）。
+
+| 值 | 含义 | 前置要求 |
+|---|---|---|
+| `items`（默认） | 以现有启用中的各套集合为基线（顺序 = 各集合 `sort_order`），不物化、不改清单 | 该工位至少有一套启用中的集合 |
+| `draft` | 把机台**录制草稿**物化为 `set_id` 指定的集合：该集合内草稿外的用例**物理删除**（锁定即覆盖，不可恢复）、草稿内全部必测并按步长 10 编号，其他集合不动 | 该工位有进站捕获记录且指定 `set_id` |
+
+`source=items` 用于「规格书/Excel 导入后直接锁定」，省掉"先让机台完整跑一遍"的环节；
+停用项（`is_active=false`）不进基线。响应携带 `source`、`set_count`、`items_count`，
+并在 `warnings` 中提示"未经机台录制实证"。
 
 ### 6.2 处理决策
 
