@@ -184,7 +184,18 @@ def resend_mes(job_id: str, db: Session = Depends(get_db), user=Depends(require_
             f"job_invalid: {job_id} was invalidated by repair disposition; "
             "reports regenerate automatically after re-completion",
         )
-    report_engine.upload_mes_if_ready(db, job)
+    try:
+        report_engine.upload_mes_if_ready(db, job)
+    except Exception as exc:
+        """ 外部依赖异常收敛为业务失败：前端看得到原因，而不是裸 500 """
+        logger.exception("MES 重传异常：%s", job_id)
+        db.rollback()
+        brief = "".join(ch for ch in str(exc) if ch >= " ")[:200]
+        job = db.get(models.ReportJob, job_id)
+        if job is not None:
+            job.mes_status = "failed"
+            job.mes_message = f"resend error: {brief}"
+            db.commit()
     return job
 
 @router.get("/{job_id}/download/{index}", response_model=schemas.ReportDownloadOut, summary="产物下载(预签名 URL)")

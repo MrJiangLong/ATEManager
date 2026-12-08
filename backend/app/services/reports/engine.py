@@ -96,7 +96,12 @@ def _artifact_pdf_local(art: dict, out_dir: Path, model: str = None, sn: str = N
     filename = Path(art["filename"]).with_suffix(".pdf").name
     local = out_dir / filename
     if not local.exists() and art.get("pdf_object_key") and store.enabled():
-        store.download_to(art["pdf_object_key"], local)
+        try:
+            store.download_to(art["pdf_object_key"], local)
+        except Exception as exc:
+            """ 拉不回来按「缺文件」处理：上层写 mes_status=failed，
+            不让对象存储异常冒成接口 500 """
+            logger.warning("PDF 回拉失败（%s）：%s", art.get("filename"), exc)
     return local
 
 def work_dir(model: str, sn: str) -> Path:
